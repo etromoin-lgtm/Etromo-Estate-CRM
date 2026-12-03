@@ -1,0 +1,175 @@
+Options -Indexes
+RewriteEngine On
+
+# Redirect to HTTPS in production
+RewriteCond %{HTTPS} off
+RewriteCond %{HTTP_HOST} !^localhost [NC]
+RewriteCond %{HTTP_HOST} !^127\.0\.0\.1 [NC]
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# ── Block all test/debug/audit/migration files ────────────────
+# These files must NEVER be accessible in production
+<FilesMatch "^(debug_|test|test_|fix_|wipe_|_audit|check_|setup_|reset_|phpinfo|_migrate|_seed|_diag|_test|migration_|fix_footers|maintenance|repair_db|seed_tcf|run_test|upload_sim|desc_leads|migrate_req|create_demo|schema_diff|gen_migration|extract_data|count\.php|diff\.php|diff2\.php|scratch_|patch_|add_payment|info\.php)">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Block test files with numeric suffixes (test2.php, test3.php etc.)
+<FilesMatch "^test[0-9]*\.php$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Block underscore-prefixed PHP files (dev tools pattern)
+<FilesMatch "^_.*\.php$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# ── CRITICAL: Block SQL database dumps from HTTP access ──────
+# These files contain your FULL database including passwords
+<FilesMatch "\.sql$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# ── CRITICAL: Block .env and production.env from HTTP access ─
+# These files contain credentials and secrets
+<FilesMatch "(\.env|production\.env|\.env\..*|\.env\..*)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Also block env files that DON'T start with a dot (e.g. production.env)
+<FilesMatch "^(production|staging|development|local)\.env$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Block all markdown docs (contain architecture/security details)
+<FilesMatch "\.(md|MD)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Block private top-level directories from HTTP (code, SQL, docs, CLI jobs, tooling, logs, backups)
+RewriteRule "^(database|docs|tests|cron|logs|dev_tools|backups)/.*$" - [F,L]
+
+# Block backend/ source from direct HTTP access (everything is routed via index.php)
+RewriteRule ^backend/(controllers|core|helpers|integrations|models|routes|services|tests)/.*$ - [F,L]
+
+# Block common debug/admin/utility script names regardless of prefix
+<FilesMatch "^(inspect_org|fix_db|import_db|migrate_storage|run_migration|seed_platform_admin|update_urls|phpinfo|info|diag|add_support_tables|add_support_v2)\.php$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+
+# Allow direct access to frontend assets and ONLY safe raster branding logos/favicons
+RewriteCond %{REQUEST_URI} /frontend/assets/ [NC,OR]
+RewriteCond %{REQUEST_URI} /uploads/([0-9]+/)?branding/(?!.*\.\.)[a-zA-Z0-9._-]+\.(png|jpe?g|webp|ico|gif)$ [NC]
+RewriteRule ^ - [L]
+
+# Route all other /uploads/* requests through authenticated download proxy (never serve directly)
+RewriteRule ^uploads/(.+)$ backend/api/download.php?file=$1 [QSA,L]
+
+# Route all other requests through index.php
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php [QSA,L]
+
+# ── Performance: GZIP Compression ────────────────────────────
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json
+    AddOutputFilterByType DEFLATE text/xml application/xml image/svg+xml
+    AddOutputFilterByType DEFLATE application/x-font-ttf application/x-font-woff font/woff2
+</IfModule>
+
+# ── Performance: Browser Caching for Static Assets ──────────
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 1 month"
+    ExpiresByType application/javascript "access plus 1 month"
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType image/gif "access plus 1 year"
+    ExpiresByType image/webp "access plus 1 year"
+    ExpiresByType image/svg+xml "access plus 1 month"
+    ExpiresByType font/woff2 "access plus 1 year"
+    ExpiresByType application/font-woff "access plus 1 year"
+</IfModule>
+
+# ── Security Headers ─────────────────────────────────────────
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set X-XSS-Protection "1; mode=block"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+    Header set Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
+    Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' unpkg.com cdn.jsdelivr.net cdnjs.cloudflare.com checkout.razorpay.com cdn.razorpay.com www.razorpay.com razorpay.com; style-src 'self' 'unsafe-inline' cdn.jsdelivr.net cdnjs.cloudflare.com fonts.googleapis.com; font-src 'self' fonts.gstatic.com cdnjs.cloudflare.com; img-src 'self' data: api.qrserver.com www.razorpay.com razorpay.com cdn.razorpay.com; connect-src 'self' unpkg.com cdn.jsdelivr.net api.razorpay.com checkout.razorpay.com cdn.razorpay.com l.razorpay.com www.razorpay.com razorpay.com; frame-src 'self' api.razorpay.com checkout.razorpay.com www.razorpay.com razorpay.com cdn.razorpay.com; frame-ancestors 'none';"
+    # HSTS — force HTTPS for 1 year (only active when HTTPS is on)
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+    # No-cache only for dynamic PHP pages (not static assets)
+    <FilesMatch "\.(css|js|woff2?|ttf|eot|svg|png|jpg|jpeg|gif|webp|ico)$">
+        Header set Cache-Control "public, max-age=2592000, immutable"
+    </FilesMatch>
+    <FilesMatch "\.php$">
+        Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    </FilesMatch>
+    # Remove server signature
+    Header unset Server
+    Header unset X-Powered-By
+</IfModule>
+
+# ── Protect sensitive files ──────────────────────────────────
+<FilesMatch "\.(env|sql|log|sh|md|gitignore|lock|bak|old|tmp)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Block access to backend config and models directly
+<FilesMatch "^(database|app|auth)\.php$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# ── CRITICAL: Prevent PHP execution inside /uploads ──────────
+# Uploaded files (Excel, images) must NEVER execute as PHP
+<IfModule mod_rewrite.c>
+    RewriteRule ^uploads/.*\.(php|php3|php4|php5|phtml|pl|py|jsp|asp|sh|cgi)$ - [F,NC,L]
+</IfModule>
+
+# Block direct access to backend directory PHP files
+<IfModule mod_rewrite.c>
+    RewriteRule ^backend/(config|middleware|models)/.*\.php$ - [F,L]
+</IfModule>
+
+# Suppress server signature
+ServerSignature Off
+
+# ── Custom Error Pages ────────────────────────────────────────
+ErrorDocument 400 /frontend/views/errors/400.php
+ErrorDocument 403 /frontend/views/errors/403.php
+ErrorDocument 404 /frontend/views/errors/404.php
+ErrorDocument 500 /frontend/views/errors/500.php
+
+# ── PHP settings (Apache mod_php only — ignored on LiteSpeed/PHP-FPM) ──
+# For Hostinger (LiteSpeed), use .user.ini instead
+<IfModule mod_php.c>
+    php_value upload_max_filesize 20M
+    php_value post_max_size 20M
+    php_value max_execution_time 300
+    php_value memory_limit 256M
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_flag session.upload_progress.enabled Off
+</IfModule>
+<IfModule mod_php8.c>
+    php_value upload_max_filesize 20M
+    php_value post_max_size 20M
+    php_value max_execution_time 300
+    php_value memory_limit 256M
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_flag session.upload_progress.enabled Off
+</IfModule>

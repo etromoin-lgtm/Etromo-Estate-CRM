@@ -1,0 +1,45 @@
+# ============================================================
+#  CRM/HRM — .gitignore
+#  Keep credentials, uploads, caches, and dev artifacts out of git.
+# ============================================================
+
+# ── Credentials & Secrets ────────────────────────────────────
+.env
+.env.local
+
+# ── SQL Dumps & Exports ──────────────────────────────────────
+*.sql
+*.sql.gz
+
+# ── Uploaded User Files ──────────────────────────────────────
+/uploads/
+
+# ── PHP Session Files ────────────────────────────────────────
+/backend/storage/sessions/
+/storage/
+
+# ── Logs ─────────────────────────────────────────────────────
+*.log
+/logs/
+/backend/logs/
+
+# ── Schema Migration Lock Files ──────────────────────────────
+/backend/config/.migrated_*
+
+# ── Dev Tools ────────────────────────────────────────────────
+/dev_tools/
+
+# ── OS & Editor Artifacts ────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ── Vendor (if composer is ever added) ───────────────────────
+/vendor/
+composer.lock
+
+# ── Node (if ever added) ─────────────────────────────────────
+/node_modules/
